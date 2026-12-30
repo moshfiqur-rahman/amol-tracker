@@ -1,5 +1,5 @@
 import {MongoClient,type Db} from "mongodb";
-export type Amal={id:string;name:string;dailyGoal:number;targetDays:number;startDate?:string};
+export type Amal={id:string;name:string;dailyGoal:number;targetDays:number;startDate?:string;showDailyGoal?:boolean};
 export type DB={amals:Amal[];logs:Record<string,Record<string,number>>};
 type AmalDoc=Omit<Amal,"id">&{_id:string;order:number};
 type LogDoc={_id:string;entries:Record<string,number>};
@@ -54,8 +54,8 @@ export async function read():Promise<DB>{
   db.collection<AmalDoc>("amals").find().sort({order:1,_id:1}).toArray(),
   db.collection<LogDoc>("logs").find().toArray(),
  ]);
- const amals:Amal[]=amalDocs.map(({_id,name,dailyGoal,targetDays,startDate})=>({
-  id:_id,name,dailyGoal,targetDays,...(startDate?{startDate}:{}),
+ const amals:Amal[]=amalDocs.map(({_id,name,dailyGoal,targetDays,startDate,showDailyGoal})=>({
+  id:_id,name,dailyGoal,targetDays,...(startDate?{startDate}:{}),...(showDailyGoal!==undefined?{showDailyGoal}:{}),
  }));
  const logs:DB["logs"]={};
  for(const doc of logDocs){
@@ -130,5 +130,6 @@ export async function setLog(date:string,id:string,value:number):Promise<DB>{
 export function parseAmal(b:any){
  const name=String(b?.name??"").trim(),dailyGoal=Math.floor(Number(b?.dailyGoal)),targetDays=Math.floor(Number(b?.targetDays));
  const startDate=b?.startDate===undefined||b?.startDate===""?todayKey():String(b.startDate);
- return name&&dailyGoal>0&&targetDays>0&&isValidDate(startDate)?{name,dailyGoal,targetDays,startDate}:null;
+ const showDailyGoal=Boolean(b?.showDailyGoal);
+ return name&&dailyGoal>0&&targetDays>0&&isValidDate(startDate)?{name,dailyGoal,targetDays,startDate,showDailyGoal}:null;
 }

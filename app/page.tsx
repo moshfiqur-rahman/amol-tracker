@@ -12,6 +12,38 @@ const fmtStart=(s:string)=>parseDate(s).toLocaleDateString("bn-BD",{day:"numeric
 const endDateKey=(startDate:string|undefined,targetDays:number)=>startDate&&targetDays>=1?key(addDays(parseDate(startDate),Math.floor(targetDays)-1)):undefined;
 const hijri=(d:Date,shift:number,o:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat("bn-BD-u-ca-islamic-umalqura",o).format(addDays(d,shift)).replace("যুগ","হিজরি");
 const greg=(d:Date,o:Intl.DateTimeFormatOptions)=>d.toLocaleDateString("en-GB",o);
+const bdFmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dhaka",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+const bdPeriod=(h:number)=>h>=4&&h<6?"ভোর":h>=6&&h<12?"সকাল":h>=12&&h<15?"দুপুর":h>=15&&h<18?"বিকাল":h>=18&&h<20?"সন্ধ্যা":"রাত";
+const padBn=(n:number)=>bn(n).padStart(2,"০");
+function bdTimeParts(d:Date){
+ const parts=bdFmt.formatToParts(d);
+ const get=(t:string)=>Number(parts.find(p=>p.type===t)?.value??0);
+ const h=get("hour")%24,m=get("minute"),s=get("second");
+ return {period:bdPeriod(h),h:padBn(h%12||12),m:padBn(m),s:padBn(s)};
+}
+
+function BangladeshClock(){
+ const [now,setNow]=useState<Date>();
+ useEffect(()=>{
+  let timer:ReturnType<typeof setTimeout>;
+  const tick=()=>{setNow(new Date());timer=setTimeout(tick,1000-Date.now()%1000)};
+  tick();
+  return ()=>clearTimeout(timer);
+ },[]);
+ if(!now)return null;
+ const {period,h,m,s}=bdTimeParts(now);
+ return <div aria-label="বাংলাদেশ সময়" className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-sm text-white/95 backdrop-blur-[2px]">
+  <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 text-lamp shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75">
+   <circle cx="10" cy="10" r="7.5"/>
+   <path strokeLinecap="round" strokeLinejoin="round" d="M10 6v4l2.5 1.75"/>
+  </svg>
+  <time dateTime={now.toISOString()} className="inline-flex items-baseline gap-1.5 font-semibold tracking-wide tabular-nums whitespace-nowrap">
+   <span className="text-lamp font-semibold">{period}</span>
+   <span>{h}:{m}:{s}</span>
+  </time>
+  <span className="text-xs text-white/60 border-l border-white/20 pl-2 whitespace-nowrap">বাংলাদেশ সময়</span>
+ </div>;
+}
 
 function Loader({overlay=false}:{overlay?:boolean}){
  return <div role="status" aria-live="polite" className={overlay?"fixed inset-0 z-[60] bg-mist/55 backdrop-blur-[2px] flex items-center justify-center p-4":"min-h-dvh bg-mist flex items-center justify-center p-4"}>
@@ -217,7 +249,10 @@ export default function Page(){
   <header className="bg-night text-white border-b-4 border-lamp shrink-0">
    <div className="mx-auto max-w-6xl px-4 py-8 flex flex-wrap justify-between items-end gap-4">
     <div><h1 className="font-display text-4xl">{hijri(day,shift,{day:"numeric",month:"long",year:"numeric"})}</h1>
-     <p className="text-white/70 mt-1">{greg(day,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p></div>
+     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p className="text-white/70">{greg(day,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>
+      <BangladeshClock/>
+     </div></div>
     {activeOnSelected.length
      ?<p className="font-display text-2xl text-lamp">{bn(activeOnSelected.length)}টির মধ্যে {bn(count)}টি আমল সম্পন্ন</p>
      :<p className="font-display text-2xl text-white/70">এই দিনে কোনো সক্রিয় আমল নেই</p>}
@@ -226,13 +261,17 @@ export default function Page(){
   <div className="mx-auto w-full max-w-6xl p-4 grid gap-6 lg:grid-cols-[1.3fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:flex-1 lg:min-h-0 lg:overflow-hidden items-start">
    <section className="flex flex-col min-h-0 lg:h-full">
     <div className="flex justify-between items-center mb-3 shrink-0"><h2 className="font-display text-2xl">{k===today?"আজকের আমল":"বাছাই করা দিনের আমল"}</h2>
-     <Button variant="primary" onClick={()=>setForm({name:"",dailyGoal:1,targetDays:40,startDate:today})}>নতুন আমল</Button></div>
+     <Button variant="primary" onClick={()=>setForm({name:"",dailyGoal:1,targetDays:40,startDate:today,showDailyGoal:false})}>নতুন আমল</Button></div>
     {error&&<p role="alert" className="text-rose mb-2 shrink-0">{error}</p>}
     {form&&<form onSubmit={save} className="mb-3 bg-white rounded-lg p-4 grid gap-3 sm:grid-cols-2 shrink-0">
      {([["name","আমলের নাম"],["startDate","শুরুর তারিখ"],["dailyGoal","দৈনিক সংখ্যা"],["targetDays","টার্গেট (দিন)"]] as const).map(([f,l])=>
       f==="startDate"
        ?<div key={f} className="text-sm"><span>{l}</span><DatePicker value={form.startDate??today} onChange={v=>setForm({...form,startDate:v})}/></div>
        :<label key={f} className="text-sm">{l}<input required min={f==="name"?undefined:1} type={f==="name"?"text":"number"} value={form[f]??""} onChange={e=>setForm({...form,[f]:e.target.value})} className="mt-1 w-full rounded-md border border-night/20 px-2 py-1.5 text-base"/></label>)}
+     <label className="sm:col-span-2 inline-flex items-center gap-2.5 text-sm text-night/90 cursor-pointer select-none">
+      <input type="checkbox" checked={Boolean(form.showDailyGoal)} onChange={e=>setForm({...form,showDailyGoal:e.target.checked})} className="size-4 rounded border-night/30 accent-tile cursor-pointer"/>
+      <span>কার্ডে দৈনিক কতবার পড়তে হবে তা দেখান{Number(form.dailyGoal)>=1?` (দৈনিক ${bn(Math.floor(Number(form.dailyGoal)))} বার)`:""}</span>
+     </label>
      {formEndPreview&&<p className="text-xs text-night/65 sm:col-span-2">শেষের তারিখ: <b className="text-night">{fmtStart(formEndPreview)}</b> (এর পর থেকে স্বয়ংক্রিয়ভাবে তালিকা ও ক্যালেন্ডার হিসাব থেকে সরে যাবে; আগের রেকর্ড ক্যালেন্ডারে সংরক্ষিত থাকবে)</p>}
      <div className="flex gap-2 sm:col-span-2"><Button type="submit" variant="primary">সেভ করুন</Button><Button onClick={()=>setForm(undefined)}>বাতিল</Button></div>
     </form>}
@@ -259,13 +298,16 @@ export default function Page(){
         </button>}
         <div className="flex-1 min-w-0">
          <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-lg">{a.name}</h3>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+           <h3 className="font-semibold text-lg">{a.name}</h3>
+           {a.showDailyGoal&&<span className="inline-flex items-center rounded-full bg-lamp/15 border border-lamp/35 px-2.5 py-0.5 text-xs font-semibold text-night whitespace-nowrap">দৈনিক {bn(a.dailyGoal)} বার</span>}
+          </div>
           <Button disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
          </div>
          <div className="h-1.5 mt-3 rounded bg-mist"><div className="h-full rounded bg-lamp" style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
          <div className="flex items-center justify-between gap-2 text-sm mt-1">
           <p className="min-w-0">টার্গেট {bn(a.targetDays)} দিন, হয়েছে {bn(total)} দিন, বাকি {bn(Math.max(0,a.targetDays-total))} দিন{total>=a.targetDays&&<b className="text-tile">, পূর্ণ হয়েছে</b>}{a.startDate&&<span className="text-night/60"> · {fmtStart(a.startDate)}{end?` – ${fmtStart(end)}`:""}</span>}</p>
-          <span className="shrink-0 whitespace-nowrap"><Button variant="danger" className="!text-tile" onClick={()=>setForm({...a,startDate:a.startDate??today})}>এডিট</Button>
+          <span className="shrink-0 whitespace-nowrap"><Button variant="danger" className="!text-tile" onClick={()=>setForm({...a,startDate:a.startDate??today,showDailyGoal:Boolean(a.showDailyGoal)})}>এডিট</Button>
            <Button variant="danger" onClick={()=>setDeleting(a)}>ডিলিট</Button></span>
          </div>
         </div>
@@ -279,15 +321,18 @@ export default function Page(){
        const total=totalFor(a),completed=total>=a.targetDays,end=endOf(a);
        return <li key={a.id} className="p-4 bg-mist/25">
         <div className="flex flex-wrap items-center justify-between gap-2">
-         <h3 className="font-semibold text-base text-night/85">{a.name}</h3>
+         <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <h3 className="font-semibold text-base text-night/85">{a.name}</h3>
+          {a.showDailyGoal&&<span className="inline-flex items-center rounded-full bg-lamp/15 border border-lamp/35 px-2 py-0.5 text-xs font-semibold text-night/85 whitespace-nowrap">দৈনিক {bn(a.dailyGoal)} বার</span>}
+         </div>
          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${completed?"bg-tile/15 text-tile":"bg-night/10 text-night/70"}`}>{completed?"পূর্ণ হয়েছে":"মেয়াদ শেষ"}</span>
         </div>
         <div className="h-1.5 mt-2.5 rounded bg-mist"><div className={`h-full rounded ${completed?"bg-tile":"bg-lamp/70"}`} style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm mt-1.5">
          <p className="min-w-0 text-night/70">হয়েছে {bn(total)}/{bn(a.targetDays)} দিন{a.startDate&&end&&<span> · {fmtStart(a.startDate)} – {fmtStart(end)}</span>}</p>
          <span className="shrink-0 whitespace-nowrap">
-          <Button variant="outline" className="text-xs px-2.5 py-1 !text-tile border-tile/30" onClick={()=>setForm({name:a.name,dailyGoal:a.dailyGoal,targetDays:a.targetDays,startDate:today})}>আবার শুরু</Button>
-          <Button variant="danger" className="!text-tile text-xs px-2 py-1" onClick={()=>setForm({...a,startDate:a.startDate??today})}>এডিট</Button>
+          <Button variant="outline" className="text-xs px-2.5 py-1 !text-tile border-tile/30" onClick={()=>setForm({name:a.name,dailyGoal:a.dailyGoal,targetDays:a.targetDays,startDate:today,showDailyGoal:Boolean(a.showDailyGoal)})}>আবার শুরু</Button>
+          <Button variant="danger" className="!text-tile text-xs px-2 py-1" onClick={()=>setForm({...a,startDate:a.startDate??today,showDailyGoal:Boolean(a.showDailyGoal)})}>এডিট</Button>
           <Button variant="danger" className="text-xs px-2 py-1" onClick={()=>setDeleting(a)}>ডিলিট</Button>
          </span>
         </div>
