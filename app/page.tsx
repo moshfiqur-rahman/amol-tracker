@@ -7,9 +7,24 @@ import type {Amal,DB} from "@/lib/store";
 const bn=(n:number)=>n.toLocaleString("bn-BD",{useGrouping:false});
 const key=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const addDays=(d:Date,n:number)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);
-const fmtStart=(s:string)=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d,12).toLocaleDateString("bn-BD",{day:"numeric",month:"long",year:"numeric"})};
+const parseDate=(s:string)=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d,12)};
+const fmtStart=(s:string)=>parseDate(s).toLocaleDateString("bn-BD",{day:"numeric",month:"long",year:"numeric"});
+const endDateKey=(startDate:string|undefined,targetDays:number)=>startDate&&targetDays>=1?key(addDays(parseDate(startDate),Math.floor(targetDays)-1)):undefined;
 const hijri=(d:Date,shift:number,o:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat("bn-BD-u-ca-islamic-umalqura",o).format(addDays(d,shift)).replace("যুগ","হিজরি");
 const greg=(d:Date,o:Intl.DateTimeFormatOptions)=>d.toLocaleDateString("en-GB",o);
+
+function Loader({overlay=false}:{overlay?:boolean}){
+ return <div role="status" aria-live="polite" className={overlay?"fixed inset-0 z-[60] bg-mist/55 backdrop-blur-[2px] flex items-center justify-center p-4":"min-h-dvh bg-mist flex items-center justify-center p-4"}>
+  <div className="rounded-2xl bg-white/95 border border-night/10 shadow-[0_14px_34px_-8px_rgba(27,36,68,0.22)] p-5 flex items-center justify-center">
+   <span aria-hidden="true" className="relative flex size-11 items-center justify-center">
+    <span className="absolute inset-0 rounded-full border-[3px] border-night/10"/>
+    <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-tile border-r-lamp animate-spin"/>
+    <span className="size-2 rounded-full bg-lamp animate-pulse"/>
+   </span>
+  </div>
+  <span className="sr-only">লোড হচ্ছে</span>
+ </div>;
+}
 
 export default function Page(){
  const [db,setDb]=useState<DB>();
@@ -17,14 +32,18 @@ export default function Page(){
  const [shift,setShift]=useState(-1);
  const [form,setForm]=useState<Partial<Amal>>();
  const [deleting,setDeleting]=useState<Amal>();
+ const [showEnded,setShowEnded]=useState(false);
  const [busy,setBusy]=useState(false);
+ const [pending,setPending]=useState(0);
  const [toast,setToast]=useState("");
  const [error,setError]=useState("");
- async function api(url:string,method="GET",body?:unknown){
+ async function api(url:string,method="GET",body?:unknown,trackOverlay=true){
+  if(trackOverlay)setPending(n=>n+1);
   try{const r=await fetch(url,{method,body:body?JSON.stringify(body):undefined});if(!r.ok)throw 0;setDb(await r.json());setError("");return true}
   catch{setError("সেভ বা লোড হয়নি। আবার চেষ্টা করুন।");return false}
+  finally{if(trackOverlay)setPending(n=>Math.max(0,n-1))}
  }
- useEffect(()=>{setDay(addDays(new Date(),0));setShift(Number(localStorage.getItem("shift")??-1));api("/api/amals")},[]);
+ useEffect(()=>{setDay(addDays(new Date(),0));setShift(Number(localStorage.getItem("shift")??-1));api("/api/amals","GET",undefined,false)},[]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(""),3000);return ()=>clearTimeout(t)},[toast]);
  useEffect(()=>{
   if(!deleting)return;
@@ -32,17 +51,31 @@ export default function Page(){
   window.addEventListener("keydown",onKey);
   return ()=>window.removeEventListener("keydown",onKey);
  },[deleting,busy]);
- if(!db||!day)return <p className="p-8">{error||"লোড হচ্ছে..."}</p>;
+ if(!db||!day){
+  if(error)return <main className="min-h-dvh bg-mist flex items-center justify-center p-4">
+   <div role="alert" className="bg-white rounded-xl border-t-4 border-rose shadow-lg max-w-sm w-full p-6 text-center">
+    <p className="text-night/85 text-sm">{error}</p>
+    <Button variant="primary" className="mt-4" onClick={()=>{setError("");api("/api/amals","GET",undefined,false)}}>আবার চেষ্টা করুন</Button>
+   </div>
+  </main>;
+  return <Loader/>;
+ }
 
  const today=key(new Date()),k=key(day),future=k>today;
- const active=(a:Amal,d:string)=>!a.startDate||d>=a.startDate;
+ const endOf=(a:Amal)=>endDateKey(a.startDate,a.targetDays);
+ const active=(a:Amal,d:string)=>{const end=endOf(a);return (!a.startDate||d>=a.startDate)&&(!end||d<=end)};
+ const isEnded=(a:Amal,d:string)=>{const end=endOf(a);return Boolean(end&&d>end)};
  const done=(a:Amal,d:string)=>(db.logs[d]?.[a.id]??0)>=a.dailyGoal;
+ const totalFor=(a:Amal)=>Object.keys(db.logs).filter(d=>active(a,d)&&done(a,d)).length;
  const activeOnSelected=db.amals.filter(a=>active(a,k));
+ const visibleAmals=db.amals.filter(a=>!isEnded(a,k));
+ const endedAmals=db.amals.filter(a=>isEnded(a,k));
  const count=activeOnSelected.filter(a=>done(a,k)).length;
  const set=(a:Amal,v:number)=>api("/api/logs","PUT",{date:k,id:a.id,value:Math.max(0,v)});
  const first=new Date(day.getFullYear(),day.getMonth(),1,12);
  const days=new Date(day.getFullYear(),day.getMonth()+1,0).getDate();
  const month=(n:number)=>setDay(new Date(day.getFullYear(),day.getMonth()+n,1,12));
+ const formEndPreview=form?.startDate?endDateKey(form.startDate,Number(form.targetDays)):undefined;
  async function save(e:React.FormEvent){
   e.preventDefault();
   const editing=Boolean(form!.id);
@@ -80,22 +113,49 @@ export default function Page(){
       f==="startDate"
        ?<div key={f} className="text-sm"><span>{l}</span><DatePicker value={form.startDate??today} onChange={v=>setForm({...form,startDate:v})}/></div>
        :<label key={f} className="text-sm">{l}<input required min={f==="name"?undefined:1} type={f==="name"?"text":"number"} value={form[f]??""} onChange={e=>setForm({...form,[f]:e.target.value})} className="mt-1 w-full rounded-md border border-night/20 px-2 py-1.5 text-base"/></label>)}
+     {formEndPreview&&<p className="text-xs text-night/65 sm:col-span-2">শেষের তারিখ: <b className="text-night">{fmtStart(formEndPreview)}</b> (এর পর থেকে স্বয়ংক্রিয়ভাবে তালিকা ও ক্যালেন্ডার হিসাব থেকে সরে যাবে; আগের রেকর্ড ক্যালেন্ডারে সংরক্ষিত থাকবে)</p>}
      <div className="flex gap-2 sm:col-span-2"><Button type="submit" variant="primary">সেভ করুন</Button><Button onClick={()=>setForm(undefined)}>বাতিল</Button></div>
     </form>}
     {!db.amals.length&&<p className="shrink-0">কোনো আমল নেই। "নতুন আমল" চাপ দিয়ে যোগ করুন।</p>}
-    <ul className="bg-white rounded-lg divide-y divide-night/10 overflow-y-auto overscroll-contain min-h-0">{db.amals.map(a=>{
-     const total=Object.keys(db.logs).filter(d=>done(a,d)).length,ok=done(a,k),notStarted=Boolean(a.startDate&&k<a.startDate),locked=future||notStarted;
-     return <li key={a.id} className={`p-4 border-l-4 ${ok?"border-tile":"border-transparent"} ${notStarted?"bg-mist/40 opacity-70":""}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-       <h3 className="font-semibold text-lg">{a.name}</h3>
-       <Button disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
-      </div>
-      <div className="h-1.5 mt-3 rounded bg-mist"><div className="h-full rounded bg-lamp" style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
-      <div className="flex items-center justify-between gap-2 text-sm mt-1">
-       <p className="min-w-0">টার্গেট {bn(a.targetDays)} দিন, হয়েছে {bn(total)} দিন, বাকি {bn(Math.max(0,a.targetDays-total))} দিন{total>=a.targetDays&&<b className="text-tile">, পূর্ণ হয়েছে</b>}{a.startDate&&<span className="text-night/60"> · শুরু: {fmtStart(a.startDate)}</span>}</p>
-       <span className="shrink-0 whitespace-nowrap"><Button variant="danger" className="!text-tile" onClick={()=>setForm({...a,startDate:a.startDate??today})}>এডিট</Button>
-        <Button variant="danger" onClick={()=>setDeleting(a)}>ডিলিট</Button></span>
-      </div></li>})}</ul>
+    {db.amals.length>0&&!visibleAmals.length&&<p className="mb-3 text-sm text-night/70 bg-white rounded-lg p-4 shrink-0">এই দিনে কোনো সক্রিয় আমল নেই। নতুন টার্গেট শুরু করতে “নতুন আমল” বা নিচের মেয়াদ শেষ হওয়া আমল থেকে “আবার শুরু” চাপুন।</p>}
+    <div className="overflow-y-auto overscroll-contain min-h-0 space-y-3">
+     {visibleAmals.length>0&&<ul className="bg-white rounded-lg divide-y divide-night/10">{visibleAmals.map(a=>{
+      const total=totalFor(a),ok=done(a,k),notStarted=Boolean(a.startDate&&k<a.startDate),locked=future||notStarted,end=endOf(a);
+      return <li key={a.id} className={`p-4 border-l-4 ${ok?"border-tile":"border-transparent"} ${notStarted?"bg-mist/40 opacity-70":""}`}>
+       <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold text-lg">{a.name}</h3>
+        <Button disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
+       </div>
+       <div className="h-1.5 mt-3 rounded bg-mist"><div className="h-full rounded bg-lamp" style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
+       <div className="flex items-center justify-between gap-2 text-sm mt-1">
+        <p className="min-w-0">টার্গেট {bn(a.targetDays)} দিন, হয়েছে {bn(total)} দিন, বাকি {bn(Math.max(0,a.targetDays-total))} দিন{total>=a.targetDays&&<b className="text-tile">, পূর্ণ হয়েছে</b>}{a.startDate&&<span className="text-night/60"> · {fmtStart(a.startDate)}{end?` – ${fmtStart(end)}`:""}</span>}</p>
+        <span className="shrink-0 whitespace-nowrap"><Button variant="danger" className="!text-tile" onClick={()=>setForm({...a,startDate:a.startDate??today})}>এডিট</Button>
+         <Button variant="danger" onClick={()=>setDeleting(a)}>ডিলিট</Button></span>
+       </div></li>})}</ul>}
+     {endedAmals.length>0&&<div className="bg-white rounded-lg overflow-hidden border border-night/10">
+      <button type="button" aria-expanded={showEnded} onClick={()=>setShowEnded(v=>!v)} className="w-full px-4 py-2.5 flex items-center justify-between text-sm font-semibold text-night/75 hover:bg-mist/50">
+       <span>মেয়াদ শেষ হওয়া আমল ({bn(endedAmals.length)})</span>
+       <span aria-hidden="true" className="text-base leading-none">{showEnded?"▴":"▾"}</span>
+      </button>
+      {showEnded&&<ul className="divide-y divide-night/10 border-t border-night/10">{endedAmals.map(a=>{
+       const total=totalFor(a),completed=total>=a.targetDays,end=endOf(a);
+       return <li key={a.id} className="p-4 bg-mist/25">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+         <h3 className="font-semibold text-base text-night/85">{a.name}</h3>
+         <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${completed?"bg-tile/15 text-tile":"bg-night/10 text-night/70"}`}>{completed?"পূর্ণ হয়েছে":"মেয়াদ শেষ"}</span>
+        </div>
+        <div className="h-1.5 mt-2.5 rounded bg-mist"><div className={`h-full rounded ${completed?"bg-tile":"bg-lamp/70"}`} style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm mt-1.5">
+         <p className="min-w-0 text-night/70">হয়েছে {bn(total)}/{bn(a.targetDays)} দিন{a.startDate&&end&&<span> · {fmtStart(a.startDate)} – {fmtStart(end)}</span>}</p>
+         <span className="shrink-0 whitespace-nowrap">
+          <Button variant="outline" className="text-xs px-2.5 py-1 !text-tile border-tile/30" onClick={()=>setForm({name:a.name,dailyGoal:a.dailyGoal,targetDays:a.targetDays,startDate:today})}>আবার শুরু</Button>
+          <Button variant="danger" className="!text-tile text-xs px-2 py-1" onClick={()=>setForm({...a,startDate:a.startDate??today})}>এডিট</Button>
+          <Button variant="danger" className="text-xs px-2 py-1" onClick={()=>setDeleting(a)}>ডিলিট</Button>
+         </span>
+        </div>
+       </li>})}</ul>}
+     </div>}
+    </div>
    </section>
    <section className="bg-white rounded-lg p-4 lg:max-h-full lg:overflow-y-auto">
     <div className="flex justify-between items-center"><Button onClick={()=>month(-1)} aria-label="আগের মাস">‹</Button>
@@ -123,7 +183,7 @@ export default function Page(){
     <p className="text-sm text-night/75 mt-2 leading-relaxed">“<b className="text-night">{deleting.name}</b>” ও এর সব হিসাব স্থায়ীভাবে মুছে যাবে। এটি আর ফিরিয়ে আনা যাবে না।</p>
     <div className="mt-5 flex justify-end gap-2">
      <Button disabled={busy} autoFocus onClick={()=>setDeleting(undefined)}>বাতিল</Button>
-     <Button disabled={busy} variant="dangerSolid" onClick={confirmDelete}>{busy?"মুছে ফেলা হচ্ছে...":"হ্যাঁ, ডিলিট করুন"}</Button>
+     <Button disabled={busy} variant="dangerSolid" onClick={confirmDelete}>হ্যাঁ, ডিলিট করুন</Button>
     </div>
    </div>
   </div>}
@@ -132,5 +192,6 @@ export default function Page(){
    <span className="text-sm">{toast}</span>
    <button type="button" aria-label="বন্ধ করুন" onClick={()=>setToast("")} className="text-white/70 ml-1 text-lg leading-none">×</button>
   </div>}
+  {pending>0&&<Loader overlay/>}
  </main>
 }
