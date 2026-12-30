@@ -81,6 +81,27 @@ export async function updateAmal(id:string,a:Omit<Amal,"id">):Promise<DB>{
  return read();
 }
 
+export async function reorderAmals(ids:string[]):Promise<DB>{
+ const db=await getDb();
+ await ensureSeeded(db);
+ const amals=db.collection<AmalDoc>("amals");
+ const existing=await amals.find({},{projection:{_id:1}}).sort({order:1,_id:1}).toArray();
+ const existingIds=existing.map(d=>d._id);
+ const validSet=new Set(existingIds);
+ const seen=new Set<string>();
+ const merged:string[]=[];
+ for(const id of ids){
+  if(validSet.has(id)&&!seen.has(id)){merged.push(id);seen.add(id)}
+ }
+ for(const id of existingIds){
+  if(!seen.has(id))merged.push(id);
+ }
+ if(merged.length){
+  await amals.bulkWrite(merged.map((id,order)=>({updateOne:{filter:{_id:id},update:{$set:{order}}}})));
+ }
+ return read();
+}
+
 export async function deleteAmal(id:string):Promise<DB>{
  const db=await getDb();
  await ensureSeeded(db);

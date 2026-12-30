@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {Button} from "@/components/ui/button";
 import {DatePicker} from "@/components/ui/date-picker";
 import type {Amal,DB} from "@/lib/store";
@@ -37,6 +37,13 @@ export default function Page(){
  const [pending,setPending]=useState(0);
  const [toast,setToast]=useState("");
  const [error,setError]=useState("");
+ const [drag,setDrag]=useState<{id:string;fromIdx:number;toIdx:number;dy:number;height:number}|null>(null);
+ const listRef=useRef<HTMLUListElement>(null);
+ const scrollRef=useRef<HTMLDivElement>(null);
+ const dragMeta=useRef<{id:string;fromIdx:number;toIdx:number;startY:number;startScrollTop:number;height:number;centers:number[];visibleIds:string[]}|null>(null);
+ const pointerYRef=useRef(0);
+ const autoScrollRaf=useRef<number|null>(null);
+ const orderSeq=useRef(0);
  async function api(url:string,method="GET",body?:unknown,trackOverlay=true){
   if(trackOverlay)setPending(n=>n+1);
   try{const r=await fetch(url,{method,body:body?JSON.stringify(body):undefined});if(!r.ok)throw 0;setDb(await r.json());setError("");return true}
@@ -51,6 +58,7 @@ export default function Page(){
   window.addEventListener("keydown",onKey);
   return ()=>window.removeEventListener("keydown",onKey);
  },[deleting,busy]);
+ useEffect(()=>()=>{if(autoScrollRaf.current!==null)cancelAnimationFrame(autoScrollRaf.current)},[]);
  if(!db||!day){
   if(error)return <main className="min-h-dvh bg-mist flex items-center justify-center p-4">
    <div role="alert" className="bg-white rounded-xl border-t-4 border-rose shadow-lg max-w-sm w-full p-6 text-center">
@@ -76,6 +84,118 @@ export default function Page(){
  const days=new Date(day.getFullYear(),day.getMonth()+1,0).getDate();
  const month=(n:number)=>setDay(new Date(day.getFullYear(),day.getMonth()+n,1,12));
  const formEndPreview=form?.startDate?endDateKey(form.startDate,Number(form.targetDays)):undefined;
+ async function commitReorder(nextVisibleIds:string[]){
+  if(!db)return;
+  const prev=db;
+  const byId=new Map(prev.amals.map(x=>[x.id,x]));
+  const visSet=new Set(nextVisibleIds);
+  let vi=0;
+  const nextAmals=prev.amals.map(x=>visSet.has(x.id)?byId.get(nextVisibleIds[vi++])!:x);
+  const nextIds=nextAmals.map(x=>x.id);
+  const seq=++orderSeq.current;
+  setDb({...prev,amals:nextAmals});
+  setError("");
+  try{
+   const r=await fetch("/api/amals/reorder",{method:"PUT",body:JSON.stringify({ids:nextIds})});
+   if(!r.ok)throw 0;
+   const saved:DB=await r.json();
+   if(seq===orderSeq.current)setDb(saved);
+  }catch{
+   if(seq===orderSeq.current)setDb(prev);
+   setError("ক্রম সেভ হয়নি। আবার চেষ্টা করুন।");
+  }
+ }
+ function stopAutoScroll(){
+  if(autoScrollRaf.current!==null){cancelAnimationFrame(autoScrollRaf.current);autoScrollRaf.current=null}
+ }
+ function updateDrag(){
+  const m=dragMeta.current;
+  if(!m)return;
+  const scrollTop=scrollRef.current?.scrollTop??0;
+  const dy=(pointerYRef.current-m.startY)+(scrollTop-m.startScrollTop);
+  const minDy=-(m.centers[m.fromIdx]-m.centers[0]);
+  const maxDy=m.centers[m.centers.length-1]-m.centers[m.fromIdx];
+  const clampedDy=Math.max(minDy-12,Math.min(maxDy+12,dy));
+  const liveCenter=m.centers[m.fromIdx]+clampedDy;
+  let toIdx=0;
+  for(let i=0;i<m.centers.length;i++){
+   if(i===m.fromIdx)continue;
+   if(liveCenter>m.centers[i])toIdx++;
+  }
+  m.toIdx=toIdx;
+  setDrag({id:m.id,fromIdx:m.fromIdx,toIdx,dy:clampedDy,height:m.height});
+ }
+ function stepAutoScroll(){
+  const sc=scrollRef.current;
+  if(!sc||!dragMeta.current){autoScrollRaf.current=null;return}
+  const rect=sc.getBoundingClientRect();
+  const edge=48;
+  let delta=0;
+  if(pointerYRef.current<rect.top+edge)delta=-Math.ceil((rect.top+edge-pointerYRef.current)/6);
+  else if(pointerYRef.current>rect.bottom-edge)delta=Math.ceil((pointerYRef.current-(rect.bottom-edge))/6);
+  if(delta!==0){
+   const before=sc.scrollTop;
+   sc.scrollTop+=delta;
+   if(sc.scrollTop!==before)updateDrag();
+   autoScrollRaf.current=requestAnimationFrame(stepAutoScroll);
+  }else{
+   autoScrollRaf.current=null;
+  }
+ }
+ function startDrag(e:React.PointerEvent<HTMLButtonElement>,id:string,fromIdx:number){
+  if(visibleAmals.length<2)return;
+  if(e.pointerType==="mouse"&&e.button!==0)return;
+  const ul=listRef.current;
+  if(!ul)return;
+  e.preventDefault();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  const items=Array.from(ul.children) as HTMLElement[];
+  if(items.length!==visibleAmals.length)return;
+  const scrollTop=scrollRef.current?.scrollTop??0;
+  const rects=items.map(el=>el.getBoundingClientRect());
+  const centers=rects.map(r=>r.top+r.height/2+scrollTop);
+  const height=rects[fromIdx].height;
+  pointerYRef.current=e.clientY;
+  dragMeta.current={id,fromIdx,toIdx:fromIdx,startY:e.clientY,startScrollTop:scrollTop,height,centers,visibleIds:visibleAmals.map(x=>x.id)};
+  setDrag({id,fromIdx,toIdx:fromIdx,dy:0,height});
+ }
+ function moveDrag(e:React.PointerEvent<HTMLButtonElement>){
+  if(!dragMeta.current)return;
+  e.preventDefault();
+  pointerYRef.current=e.clientY;
+  updateDrag();
+  if(autoScrollRaf.current===null&&scrollRef.current){
+   const rect=scrollRef.current.getBoundingClientRect();
+   if(e.clientY<rect.top+48||e.clientY>rect.bottom-48){
+    autoScrollRaf.current=requestAnimationFrame(stepAutoScroll);
+   }
+  }
+ }
+ function endDrag(e:React.PointerEvent<HTMLButtonElement>,commit:boolean){
+  stopAutoScroll();
+  const m=dragMeta.current;
+  dragMeta.current=null;
+  setDrag(null);
+  if(e.currentTarget.hasPointerCapture(e.pointerId)){
+   e.currentTarget.releasePointerCapture(e.pointerId);
+  }
+  if(commit&&m&&m.toIdx!==m.fromIdx){
+   const next=[...m.visibleIds];
+   const [moved]=next.splice(m.fromIdx,1);
+   next.splice(m.toIdx,0,moved);
+   commitReorder(next);
+  }
+ }
+ function handleReorderKey(e:React.KeyboardEvent<HTMLButtonElement>,fromIdx:number){
+  if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+  const toIdx=e.key==="ArrowUp"?fromIdx-1:fromIdx+1;
+  if(toIdx<0||toIdx>=visibleAmals.length)return;
+  e.preventDefault();
+  const next=visibleAmals.map(x=>x.id);
+  const [moved]=next.splice(fromIdx,1);
+  next.splice(toIdx,0,moved);
+  commitReorder(next);
+ }
  async function save(e:React.FormEvent){
   e.preventDefault();
   const editing=Boolean(form!.id);
@@ -118,19 +238,37 @@ export default function Page(){
     </form>}
     {!db.amals.length&&<p className="shrink-0">কোনো আমল নেই। "নতুন আমল" চাপ দিয়ে যোগ করুন।</p>}
     {db.amals.length>0&&!visibleAmals.length&&<p className="mb-3 text-sm text-night/70 bg-white rounded-lg p-4 shrink-0">এই দিনে কোনো সক্রিয় আমল নেই। নতুন টার্গেট শুরু করতে “নতুন আমল” বা নিচের মেয়াদ শেষ হওয়া আমল থেকে “আবার শুরু” চাপুন।</p>}
-    <div className="overflow-y-auto overscroll-contain min-h-0 space-y-3">
-     {visibleAmals.length>0&&<ul className="bg-white rounded-lg divide-y divide-night/10">{visibleAmals.map(a=>{
+    <div ref={scrollRef} className={`overflow-y-auto overflow-x-hidden overscroll-contain min-h-0 space-y-3 ${drag?"select-none":""}`}>
+     {visibleAmals.length>0&&<ul ref={listRef} className="bg-white rounded-lg divide-y divide-night/10 relative">{visibleAmals.map((a,idx)=>{
       const total=totalFor(a),ok=done(a,k),notStarted=Boolean(a.startDate&&k<a.startDate),locked=future||notStarted,end=endOf(a);
-      return <li key={a.id} className={`p-4 border-l-4 ${ok?"border-tile":"border-transparent"} ${notStarted?"bg-mist/40 opacity-70":""}`}>
-       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-lg">{a.name}</h3>
-        <Button disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
-       </div>
-       <div className="h-1.5 mt-3 rounded bg-mist"><div className="h-full rounded bg-lamp" style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
-       <div className="flex items-center justify-between gap-2 text-sm mt-1">
-        <p className="min-w-0">টার্গেট {bn(a.targetDays)} দিন, হয়েছে {bn(total)} দিন, বাকি {bn(Math.max(0,a.targetDays-total))} দিন{total>=a.targetDays&&<b className="text-tile">, পূর্ণ হয়েছে</b>}{a.startDate&&<span className="text-night/60"> · {fmtStart(a.startDate)}{end?` – ${fmtStart(end)}`:""}</span>}</p>
-        <span className="shrink-0 whitespace-nowrap"><Button variant="danger" className="!text-tile" onClick={()=>setForm({...a,startDate:a.startDate??today})}>এডিট</Button>
-         <Button variant="danger" onClick={()=>setDeleting(a)}>ডিলিট</Button></span>
+      const isDragging=drag?.id===a.id;
+      let shiftY=0;
+      if(drag&&!isDragging){
+       if(drag.fromIdx<drag.toIdx&&idx>drag.fromIdx&&idx<=drag.toIdx)shiftY=-drag.height;
+       else if(drag.fromIdx>drag.toIdx&&idx>=drag.toIdx&&idx<drag.fromIdx)shiftY=drag.height;
+      }
+      const liStyle=drag?{transform:`translateY(${isDragging?drag.dy:shiftY}px)`}:undefined;
+      return <li key={a.id} style={liStyle} className={`p-4 border-l-4 ${ok?"border-tile":"border-transparent"} ${notStarted?"bg-mist/40 opacity-70":""} ${isDragging?"relative z-20 bg-white rounded-lg shadow-[0_14px_30px_-8px_rgba(27,36,68,0.28)] ring-2 ring-inset ring-lamp/80":drag?"transition-transform duration-150 ease-out bg-white":""}`}>
+       <div className="flex items-start gap-2">
+        {visibleAmals.length>1&&<button type="button" title="ড্র্যাগ করে ক্রম বদলান" aria-label={`${a.name} ক্রম বদলান`} onPointerDown={e=>startDrag(e,a.id,idx)} onPointerMove={moveDrag} onPointerUp={e=>endDrag(e,true)} onPointerCancel={e=>endDrag(e,false)} onKeyDown={e=>handleReorderKey(e,idx)} className="mt-1 -ml-1 p-1 rounded text-night/35 hover:text-tile hover:bg-mist cursor-grab active:cursor-grabbing touch-none shrink-0 focus-visible:outline-2 focus-visible:outline-lamp">
+         <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="currentColor">
+          <circle cx="5.5" cy="3.5" r="1.25"/><circle cx="10.5" cy="3.5" r="1.25"/>
+          <circle cx="5.5" cy="8" r="1.25"/><circle cx="10.5" cy="8" r="1.25"/>
+          <circle cx="5.5" cy="12.5" r="1.25"/><circle cx="10.5" cy="12.5" r="1.25"/>
+         </svg>
+        </button>}
+        <div className="flex-1 min-w-0">
+         <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold text-lg">{a.name}</h3>
+          <Button disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
+         </div>
+         <div className="h-1.5 mt-3 rounded bg-mist"><div className="h-full rounded bg-lamp" style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
+         <div className="flex items-center justify-between gap-2 text-sm mt-1">
+          <p className="min-w-0">টার্গেট {bn(a.targetDays)} দিন, হয়েছে {bn(total)} দিন, বাকি {bn(Math.max(0,a.targetDays-total))} দিন{total>=a.targetDays&&<b className="text-tile">, পূর্ণ হয়েছে</b>}{a.startDate&&<span className="text-night/60"> · {fmtStart(a.startDate)}{end?` – ${fmtStart(end)}`:""}</span>}</p>
+          <span className="shrink-0 whitespace-nowrap"><Button variant="danger" className="!text-tile" onClick={()=>setForm({...a,startDate:a.startDate??today})}>এডিট</Button>
+           <Button variant="danger" onClick={()=>setDeleting(a)}>ডিলিট</Button></span>
+         </div>
+        </div>
        </div></li>})}</ul>}
      {endedAmals.length>0&&<div className="bg-white rounded-lg overflow-hidden border border-night/10">
       <button type="button" aria-expanded={showEnded} onClick={()=>setShowEnded(v=>!v)} className="w-full px-4 py-2.5 flex items-center justify-between text-sm font-semibold text-night/75 hover:bg-mist/50">
