@@ -1,7 +1,7 @@
 @import "tailwindcss";
-@theme{--color-night:#1b2444;--color-mist:#eef1f6;--color-tile:#0f6e73;--color-lamp:#d9981e;--color-rose:#a8455c;--font-sans:"Hind Siliguri",sans-serif;--font-display:"Tiro Bangla",serif}
+@theme{--color-night:#1b2444;--color-mist:#eef1f6;--color-tile:#0f6e73;--color-lamp:#d9981e;--color-rose:#a8455c;--font-sans:"Noto Sans Bengali",sans-serif;--font-display:"Noto Sans Bengali",sans-serif}
 @layer base{
  button:not(:disabled),[role="button"]:not([aria-disabled="true"]),select:not(:disabled){cursor:pointer}
  button:disabled,select:disabled{cursor:not-allowed}
 }
-body{background:var(--color-mist);color:var(--color-night)}
+body{background:var(--color-mist);color:var(--color-night);font-family:var(--font-sans);line-height:1.55;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}

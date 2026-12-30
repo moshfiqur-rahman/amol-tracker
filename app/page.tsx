@@ -37,7 +37,7 @@ function BangladeshClock(){
    <circle cx="10" cy="10" r="7.5"/>
    <path strokeLinecap="round" strokeLinejoin="round" d="M10 6v4l2.5 1.75"/>
   </svg>
-  <time dateTime={now.toISOString()} className="inline-flex items-baseline gap-1.5 font-semibold tracking-wide tabular-nums whitespace-nowrap">
+  <time dateTime={now.toISOString()} className="inline-flex items-baseline gap-1.5 font-semibold tabular-nums whitespace-nowrap">
    <span className="text-lamp font-semibold">{period}</span>
    <span>{h}:{m}:{s}</span>
   </time>
@@ -248,19 +248,19 @@ export default function Page(){
  return <main className="lg:h-dvh lg:overflow-hidden lg:flex lg:flex-col">
   <header className="bg-night text-white border-b-4 border-lamp shrink-0">
    <div className="mx-auto max-w-6xl px-4 py-8 flex flex-wrap justify-between items-end gap-4">
-    <div><h1 className="font-display text-4xl">{hijri(day,shift,{day:"numeric",month:"long",year:"numeric"})}</h1>
+    <div><h1 className="font-display font-semibold text-3xl sm:text-4xl leading-snug">{hijri(day,shift,{day:"numeric",month:"long",year:"numeric"})}</h1>
      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2">
       <p className="text-white/70">{greg(day,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>
       <BangladeshClock/>
      </div></div>
     {activeOnSelected.length
-     ?<p className="font-display text-2xl text-lamp">{bn(activeOnSelected.length)}টির মধ্যে {bn(count)}টি আমল সম্পন্ন</p>
-     :<p className="font-display text-2xl text-white/70">এই দিনে কোনো সক্রিয় আমল নেই</p>}
+     ?<p className="font-display font-semibold text-xl sm:text-2xl text-lamp">{bn(activeOnSelected.length)}টির মধ্যে {bn(count)}টি আমল সম্পন্ন</p>
+     :<p className="font-display font-medium text-xl sm:text-2xl text-white/70">এই দিনে কোনো সক্রিয় আমল নেই</p>}
    </div>
   </header>
   <div className="mx-auto w-full max-w-6xl p-4 grid gap-6 lg:grid-cols-[1.3fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:flex-1 lg:min-h-0 lg:overflow-hidden items-start">
    <section className="flex flex-col min-h-0 lg:h-full">
-    <div className="flex justify-between items-center mb-3 shrink-0"><h2 className="font-display text-2xl">{k===today?"আজকের আমল":"বাছাই করা দিনের আমল"}</h2>
+    <div className="flex justify-between items-center mb-3 shrink-0"><h2 className="font-display font-semibold text-2xl">{k===today?"আজকের আমল":"বাছাই করা দিনের আমল"}</h2>
      <Button variant="primary" onClick={()=>setForm({name:"",dailyGoal:1,targetDays:40,startDate:today,showDailyGoal:false})}>নতুন আমল</Button></div>
     {error&&<p role="alert" className="text-rose mb-2 shrink-0">{error}</p>}
     {form&&<form onSubmit={save} className="mb-3 bg-white rounded-lg p-4 grid gap-3 sm:grid-cols-2 shrink-0">
@@ -305,8 +305,8 @@ export default function Page(){
           <Button disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
          </div>
          <div className="h-1.5 mt-3 rounded bg-mist"><div className="h-full rounded bg-lamp" style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
-         <div className="flex items-center justify-between gap-2 text-sm mt-1">
-          <p className="min-w-0">টার্গেট {bn(a.targetDays)} দিন, হয়েছে {bn(total)} দিন, বাকি {bn(Math.max(0,a.targetDays-total))} দিন{total>=a.targetDays&&<b className="text-tile">, পূর্ণ হয়েছে</b>}{a.startDate&&<span className="text-night/60"> · {fmtStart(a.startDate)}{end?` – ${fmtStart(end)}`:""}</span>}</p>
+         <div className="flex items-center justify-between gap-2 text-sm mt-1.5">
+          <p className="min-w-0 leading-relaxed text-night/80">টার্গেট {bn(a.targetDays)} দিন, হয়েছে {bn(total)} দিন, বাকি {bn(Math.max(0,a.targetDays-total))} দিন{total>=a.targetDays&&<b className="text-tile">, পূর্ণ হয়েছে</b>}{a.startDate&&<span className="text-night/60"> · {fmtStart(a.startDate)}{end?` – ${fmtStart(end)}`:""}</span>}</p>
           <span className="shrink-0 whitespace-nowrap"><Button variant="danger" className="!text-tile" onClick={()=>setForm({...a,startDate:a.startDate??today,showDailyGoal:Boolean(a.showDailyGoal)})}>এডিট</Button>
            <Button variant="danger" onClick={()=>setDeleting(a)}>ডিলিট</Button></span>
          </div>
@@ -342,14 +342,14 @@ export default function Page(){
    </section>
    <section className="bg-white rounded-lg p-4 lg:max-h-full lg:overflow-y-auto">
     <div className="flex justify-between items-center"><Button onClick={()=>month(-1)} aria-label="আগের মাস">‹</Button>
-     <h2 className="font-display text-xl text-center">{greg(first,{month:"long",year:"numeric"})}<span className="block text-sm text-tile">{hijri(first,shift,{month:"long"})} – {hijri(addDays(first,days-1),shift,{month:"long",year:"numeric"})}</span></h2>
+     <h2 className="font-display font-semibold text-xl text-center leading-snug">{greg(first,{month:"long",year:"numeric"})}<span className="block text-sm font-medium text-tile mt-0.5">{hijri(first,shift,{month:"long"})} – {hijri(addDays(first,days-1),shift,{month:"long",year:"numeric"})}</span></h2>
      <Button onClick={()=>month(1)} aria-label="পরের মাস">›</Button></div>
     <div className="grid grid-cols-7 gap-1 mt-4 text-center">
      {["রবি","সোম","মঙ্গল","বুধ","বৃহঃ","শুক্র","শনি"].map(w=><b key={w} className="text-sm">{w}</b>)}
      {Array.from({length:first.getDay()},(_,i)=><i key={"x"+i}/>)}
      {Array.from({length:days},(_,i)=>{const d=addDays(first,i),dk=key(d),act=db.amals.filter(a=>active(a,dk)),r=act.length?act.filter(a=>done(a,dk)).length/act.length:0,cls=!act.length?"bg-mist text-night/45":r===1?"bg-tile text-white":r>0?"bg-lamp/30":dk<today?"bg-rose/20 text-rose":"bg-mist";
       return <button key={dk} onClick={()=>setDay(d)} aria-pressed={dk===k} className={`aspect-square rounded-md flex flex-col items-center justify-center leading-tight ${cls} ${dk===k?"ring-2 ring-night":""} ${dk===today?"underline":""}`}>
-       <b className="text-lg">{hijri(d,shift,{day:"numeric"})}</b><small>{d.getDate()}</small></button>})}
+       <b className="text-base sm:text-lg font-semibold leading-none">{hijri(d,shift,{day:"numeric"})}</b><small className="text-xs leading-none mt-0.5 opacity-80">{d.getDate()}</small></button>})}
     </div>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm mt-3">
      <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-3 rounded-full bg-tile shrink-0"/>সবুজ: সব আমল হয়েছে</span>
@@ -362,7 +362,7 @@ export default function Page(){
   </div>
   {deleting&&<div className="fixed inset-0 z-50 bg-night/50 flex items-center justify-center p-4" onClick={()=>{if(!busy)setDeleting(undefined)}}>
    <div role="dialog" aria-modal="true" aria-labelledby="delete-title" className="bg-white rounded-xl border-t-4 border-rose shadow-xl max-w-sm w-full p-6" onClick={e=>e.stopPropagation()}>
-    <h3 id="delete-title" className="font-display text-2xl text-night">আমল মুছে ফেলবেন?</h3>
+    <h3 id="delete-title" className="font-display font-semibold text-2xl text-night">আমল মুছে ফেলবেন?</h3>
     <p className="text-sm text-night/75 mt-2 leading-relaxed">“<b className="text-night">{deleting.name}</b>” ও এর সব হিসাব স্থায়ীভাবে মুছে যাবে। এটি আর ফিরিয়ে আনা যাবে না।</p>
     <div className="mt-5 flex justify-end gap-2">
      <Button disabled={busy} autoFocus onClick={()=>setDeleting(undefined)}>বাতিল</Button>
