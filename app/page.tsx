@@ -15,6 +15,13 @@ const greg=(d:Date,o:Intl.DateTimeFormatOptions)=>d.toLocaleDateString("en-GB",o
 const bdFmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dhaka",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
 const bdPeriod=(h:number)=>h>=4&&h<6?"ভোর":h>=6&&h<12?"সকাল":h>=12&&h<15?"দুপুর":h>=15&&h<18?"বিকাল":h>=18&&h<20?"সন্ধ্যা":"রাত";
 const padBn=(n:number)=>bn(n).padStart(2,"০");
+const bdDateFmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"});
+function bdDateKey(d:Date){
+ const parts=bdDateFmt.formatToParts(d);
+ const get=(t:string)=>parts.find(p=>p.type===t)?.value??"";
+ return `${get("year")}-${get("month")}-${get("day")}`;
+}
+type TimeAnchor={epochMs:number;perfMs:number;synced:boolean};
 function bdTimeParts(d:Date){
  const parts=bdFmt.formatToParts(d);
  const get=(t:string)=>Number(parts.find(p=>p.type===t)?.value??0);
@@ -22,25 +29,41 @@ function bdTimeParts(d:Date){
  return {period:bdPeriod(h),h:padBn(h%12||12),m:padBn(m),s:padBn(s)};
 }
 
-function BangladeshClock(){
- const [now,setNow]=useState<Date>();
+function BangladeshClock({anchor,onDateChange}:{anchor:TimeAnchor|null;onDateChange:(dateKey:string)=>void}){
+ const [now,setNow]=useState<Date|null>(null);
+ const lastDateRef=useRef<string>("");
+ const onDateChangeRef=useRef(onDateChange);
+ onDateChangeRef.current=onDateChange;
  useEffect(()=>{
+  if(!anchor)return;
+  let alive=true;
   let timer:ReturnType<typeof setTimeout>;
-  const tick=()=>{setNow(new Date());timer=setTimeout(tick,1000-Date.now()%1000)};
+  const tick=()=>{
+   const ms=anchor.epochMs+(performance.now()-anchor.perfMs);
+   const d=new Date(ms);
+   const dk=bdDateKey(d);
+   if(lastDateRef.current&&lastDateRef.current!==dk){
+    onDateChangeRef.current(dk);
+   }
+   lastDateRef.current=dk;
+   if(alive)setNow(d);
+   timer=setTimeout(tick,Math.max(10,1000-(ms%1000)));
+  };
   tick();
-  return ()=>clearTimeout(timer);
- },[]);
- if(!now)return null;
- const {period,h,m,s}=bdTimeParts(now);
- return <div aria-label="বাংলাদেশ সময়" className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-sm text-white/95 backdrop-blur-[2px]">
+  return ()=>{alive=false;clearTimeout(timer)};
+ },[anchor]);
+ return <div aria-label="বাংলাদেশ সময়" title={anchor&&!anchor.synced?"ইন্টারনেট সময় পাওয়া যায়নি, ডিভাইসের সময় দেখানো হচ্ছে":"ইন্টারনেট থেকে সিঙ্ক করা প্রকৃত বাংলাদেশ সময়"} className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-sm text-white/95 backdrop-blur-[2px]">
   <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 text-lamp shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75">
    <circle cx="10" cy="10" r="7.5"/>
    <path strokeLinecap="round" strokeLinejoin="round" d="M10 6v4l2.5 1.75"/>
   </svg>
-  <time dateTime={now.toISOString()} className="inline-flex items-baseline gap-1.5 font-semibold tabular-nums whitespace-nowrap">
-   <span className="text-lamp font-semibold">{period}</span>
-   <span>{h}:{m}:{s}</span>
-  </time>
+  {now?(()=>{
+   const {period,h,m,s}=bdTimeParts(now);
+   return <time dateTime={now.toISOString()} className="inline-flex items-baseline gap-1.5 font-semibold tabular-nums whitespace-nowrap">
+    <span className="text-lamp font-semibold">{period}</span>
+    <span>{h}:{m}:{s}</span>
+   </time>;
+  })():<span className="text-white/75 whitespace-nowrap">সিঙ্ক হচ্ছে…</span>}
   <span className="text-xs text-white/60 border-l border-white/20 pl-2 whitespace-nowrap">বাংলাদেশ সময়</span>
  </div>;
 }
@@ -61,6 +84,10 @@ function Loader({overlay=false}:{overlay?:boolean}){
 export default function Page(){
  const [db,setDb]=useState<DB>();
  const [day,setDay]=useState<Date>();
+ const [today,setToday]=useState<string>();
+ const [timeAnchor,setTimeAnchor]=useState<TimeAnchor|null>(null);
+ const todayRef=useRef<string>("");
+ const anchorRef=useRef<TimeAnchor|null>(null);
  const [shift,setShift]=useState(-1);
  const [form,setForm]=useState<Partial<Amal>>();
  const [deleting,setDeleting]=useState<Amal>();
@@ -82,7 +109,46 @@ export default function Page(){
   catch{setError("সেভ বা লোড হয়নি। আবার চেষ্টা করুন।");return false}
   finally{if(trackOverlay)setPending(n=>Math.max(0,n-1))}
  }
- useEffect(()=>{setDay(addDays(new Date(),0));setShift(Number(localStorage.getItem("shift")??-1));api("/api/amals","GET",undefined,false)},[]);
+ function applyToday(nextToday:string){
+  const prevToday=todayRef.current;
+  todayRef.current=nextToday;
+  setToday(nextToday);
+  setDay(prev=>!prev||key(prev)===prevToday?parseDate(nextToday):prev);
+ }
+ useEffect(()=>{
+  let alive=true;
+  setShift(Number(localStorage.getItem("shift")??-1));
+  api("/api/amals","GET",undefined,false);
+  const syncTime=async()=>{
+   let next:TimeAnchor|null=null;
+   try{
+    const t0=performance.now();
+    const r=await fetch("/api/time",{cache:"no-store"});
+    if(!r.ok)throw 0;
+    const data:{epochMs:number;synced?:boolean}=await r.json();
+    const t1=performance.now();
+    if(!Number.isFinite(data.epochMs))throw 0;
+    next={epochMs:data.epochMs+(t1-t0)/2,perfMs:t1,synced:Boolean(data.synced)};
+   }catch{
+    if(!anchorRef.current){
+     next={epochMs:Date.now(),perfMs:performance.now(),synced:false};
+    }
+   }
+   if(!alive||!next)return;
+   anchorRef.current=next;
+   setTimeAnchor(next);
+   applyToday(bdDateKey(new Date(next.epochMs)));
+  };
+  const onVisible=()=>{if(document.visibilityState==="visible")syncTime()};
+  syncTime();
+  const resync=setInterval(syncTime,5*60*1000);
+  document.addEventListener("visibilitychange",onVisible);
+  return ()=>{
+   alive=false;
+   clearInterval(resync);
+   document.removeEventListener("visibilitychange",onVisible);
+  };
+ },[]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(""),3000);return ()=>clearTimeout(t)},[toast]);
  useEffect(()=>{
   if(!deleting)return;
@@ -91,7 +157,7 @@ export default function Page(){
   return ()=>window.removeEventListener("keydown",onKey);
  },[deleting,busy]);
  useEffect(()=>()=>{if(autoScrollRaf.current!==null)cancelAnimationFrame(autoScrollRaf.current)},[]);
- if(!db||!day){
+ if(!db||!day||!today){
   if(error)return <main className="min-h-dvh bg-mist flex items-center justify-center p-4">
    <div role="alert" className="bg-white rounded-xl border-t-4 border-rose shadow-lg max-w-sm w-full p-6 text-center">
     <p className="text-night/85 text-sm">{error}</p>
@@ -101,7 +167,7 @@ export default function Page(){
   return <Loader/>;
  }
 
- const today=key(new Date()),k=key(day),future=k>today;
+ const k=key(day),future=k>today;
  const endOf=(a:Amal)=>endDateKey(a.startDate,a.targetDays);
  const active=(a:Amal,d:string)=>{const end=endOf(a);return (!a.startDate||d>=a.startDate)&&(!end||d<=end)};
  const isEnded=(a:Amal,d:string)=>{const end=endOf(a);return Boolean(end&&d>end)};
@@ -251,7 +317,7 @@ export default function Page(){
     <div><h1 className="font-display font-semibold text-3xl sm:text-4xl leading-snug">{hijri(day,shift,{day:"numeric",month:"long",year:"numeric"})}</h1>
      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2">
       <p className="text-white/70">{greg(day,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</p>
-      <BangladeshClock/>
+      <BangladeshClock anchor={timeAnchor} onDateChange={applyToday}/>
      </div></div>
     {activeOnSelected.length
      ?<p className="font-display font-semibold text-xl sm:text-2xl text-lamp">{bn(activeOnSelected.length)}টির মধ্যে {bn(count)}টি আমল সম্পন্ন</p>
@@ -266,7 +332,7 @@ export default function Page(){
     {form&&<form onSubmit={save} className="mb-3 bg-white rounded-lg p-4 grid gap-3 sm:grid-cols-2 shrink-0">
      {([["name","আমলের নাম"],["startDate","শুরুর তারিখ"],["dailyGoal","দৈনিক সংখ্যা"],["targetDays","টার্গেট (দিন)"]] as const).map(([f,l])=>
       f==="startDate"
-       ?<div key={f} className="text-sm"><span>{l}</span><DatePicker value={form.startDate??today} onChange={v=>setForm({...form,startDate:v})}/></div>
+       ?<div key={f} className="text-sm"><span>{l}</span><DatePicker today={today} value={form.startDate??today} onChange={v=>setForm({...form,startDate:v})}/></div>
        :<label key={f} className="text-sm">{l}<input required min={f==="name"?undefined:1} type={f==="name"?"text":"number"} value={form[f]??""} onChange={e=>setForm({...form,[f]:e.target.value})} className="mt-1 w-full rounded-md border border-night/20 px-2 py-1.5 text-base"/></label>)}
      <label className="sm:col-span-2 inline-flex items-center gap-2.5 text-sm text-night/90 cursor-pointer select-none">
       <input type="checkbox" checked={Boolean(form.showDailyGoal)} onChange={e=>setForm({...form,showDailyGoal:e.target.checked})} className="size-4 rounded border-night/30 accent-tile cursor-pointer"/>

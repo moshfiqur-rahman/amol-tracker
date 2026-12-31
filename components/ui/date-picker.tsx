@@ -5,10 +5,10 @@ const toKey=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0
 const parse=(s:string)=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d,12)};
 const bn=(n:number)=>n.toLocaleString("bn-BD",{useGrouping:false});
 
-export function DatePicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
- const today=toKey(new Date());
+export function DatePicker({value,onChange,today:todayProp}:{value:string;onChange:(v:string)=>void;today?:string}){
+ const today=todayProp??toKey(new Date());
  const [open,setOpen]=useState(false);
- const [view,setView]=useState(()=>value?parse(value):new Date());
+ const [view,setView]=useState(()=>value?parse(value):parse(today));
  const ref=useRef<HTMLDivElement>(null);
 
  useEffect(()=>{

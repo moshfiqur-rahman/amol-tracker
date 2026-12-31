@@ -22,8 +22,14 @@ export async function getDb():Promise<Db>{
  return name?client.db(name):client.db();
 }
 
+const bdDateFmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"});
+function bdDateKey(d:Date){
+ const parts=bdDateFmt.formatToParts(d);
+ const get=(t:string)=>parts.find(p=>p.type===t)?.value??"";
+ return `${get("year")}-${get("month")}-${get("day")}`;
+}
 export function todayKey(d=new Date()){
- return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+ return bdDateKey(d);
 }
 function isValidDate(s:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
