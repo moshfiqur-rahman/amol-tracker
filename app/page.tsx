@@ -363,12 +363,12 @@ export default function Page(){
          </svg>
         </button>}
         <div className="flex-1 min-w-0">
-         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-           <h3 className="font-semibold text-lg">{a.name}</h3>
-           {a.showDailyGoal&&<span className="inline-flex items-center rounded-full bg-lamp/15 border border-lamp/35 px-2.5 py-0.5 text-xs font-semibold text-night whitespace-nowrap">দৈনিক {bn(a.dailyGoal)} বার</span>}
+         <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
+           <h3 className="font-semibold text-lg leading-snug break-words">{a.name}</h3>
+           {a.showDailyGoal&&<span className="inline-flex items-center rounded-full bg-lamp/15 border border-lamp/35 px-2.5 py-0.5 text-xs font-semibold text-night whitespace-nowrap shrink-0">দৈনিক {bn(a.dailyGoal)} বার</span>}
           </div>
-          <Button disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
+          <Button className="shrink-0 whitespace-nowrap" disabled={locked} variant={ok?"primary":"outline"} onClick={()=>set(a,ok?0:a.dailyGoal)}>{notStarted?"শুরু হয়নি":ok?"আদায় হয়েছে":"আদায় করেছি"}</Button>
          </div>
          <div className="h-1.5 mt-3 rounded bg-mist"><div className="h-full rounded bg-lamp" style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
          <div className="flex items-center justify-between gap-2 text-sm mt-1.5">
@@ -386,12 +386,12 @@ export default function Page(){
       {showEnded&&<ul className="divide-y divide-night/10 border-t border-night/10">{endedAmals.map(a=>{
        const total=totalFor(a),completed=total>=a.targetDays,end=endOf(a);
        return <li key={a.id} className="p-4 bg-mist/25">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <h3 className="font-semibold text-base text-night/85">{a.name}</h3>
-          {a.showDailyGoal&&<span className="inline-flex items-center rounded-full bg-lamp/15 border border-lamp/35 px-2 py-0.5 text-xs font-semibold text-night/85 whitespace-nowrap">দৈনিক {bn(a.dailyGoal)} বার</span>}
+        <div className="flex items-start justify-between gap-3">
+         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
+          <h3 className="font-semibold text-base leading-snug break-words text-night/85">{a.name}</h3>
+          {a.showDailyGoal&&<span className="inline-flex items-center rounded-full bg-lamp/15 border border-lamp/35 px-2 py-0.5 text-xs font-semibold text-night/85 whitespace-nowrap shrink-0">দৈনিক {bn(a.dailyGoal)} বার</span>}
          </div>
-         <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${completed?"bg-tile/15 text-tile":"bg-night/10 text-night/70"}`}>{completed?"পূর্ণ হয়েছে":"মেয়াদ শেষ"}</span>
+         <span className={`shrink-0 whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full ${completed?"bg-tile/15 text-tile":"bg-night/10 text-night/70"}`}>{completed?"পূর্ণ হয়েছে":"মেয়াদ শেষ"}</span>
         </div>
         <div className="h-1.5 mt-2.5 rounded bg-mist"><div className={`h-full rounded ${completed?"bg-tile":"bg-lamp/70"}`} style={{width:`${Math.min(100,total/a.targetDays*100)}%`}}/></div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm mt-1.5">
